@@ -1,0 +1,15 @@
+name: DeployPilot Build and Verify
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha: {required: true, type: string}
+      request_id: {required: true, type: string}
+permissions: {}
+jobs:
+  registration:
+    # Only the reviewed tag contains executable build jobs.
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - run: exit 1
