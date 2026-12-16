@@ -1,0 +1,21 @@
+# DeployPilot review-only candidate
+.git
+**/.git
+.github
+**/.env
+**/.env.*
+**/.npmrc
+**/.pypirc
+**/.netrc
+**/*.pem
+**/*.key
+**/*.pfx
+**/node_modules
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.next
+**/coverage
+**/target
+**/bin
+**/obj

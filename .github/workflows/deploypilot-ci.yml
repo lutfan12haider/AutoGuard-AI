@@ -1,15 +1,70 @@
-name: DeployPilot Build and Verify
-on:
+name: DeployPilot CI
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('DeployPilot build {0}', inputs.request_id)
+  || 'DeployPilot CI' }}
+'on':
   workflow_dispatch:
     inputs:
-      expected_sha: {required: true, type: string}
-      request_id: {required: true, type: string}
-permissions: {}
+      expected_sha:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: deploypilot-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  registration:
-    # Only the reviewed tag contains executable build jobs.
-    if: ${{ false }}
+  container-validation:
+    name: Container build and smoke test
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
+    timeout-minutes: 30
     steps:
-      - run: exit 1
+    - name: Check out source
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - name: Verify dispatch commit
+      if: ${{ github.event_name == 'workflow_dispatch' }}
+      env:
+        DP_EXPECTED_SHA: ${{ inputs.expected_sha }}
+      run: test "$GITHUB_SHA" = "$DP_EXPECTED_SHA"
+    - name: Check out source
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - name: Verify reviewed container files
+      id: inputs
+      run: "python3 - <<'DEPLOYPILOT_PY'\nfrom hashlib import sha256\nfrom pathlib import Path\nimport\
+        \ re\n\nexpected = {\"backend/Dockerfile.deploypilot\": \"bc1df595161f008edf31b54466ba00baeb806ca55570eb81d6f119585f5655c5\"\
+        , \"backend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
+        , \"compose.deploypilot.yaml\": \"78e11d5ad19709425c7f7a1eb84afc24f78bc2588027b4af6de294ceb6e41de7\"\
+        , \"frontend/Dockerfile.deploypilot\": \"55c633265ab83c52e7ebce4dae8fd26a69229ef9ecf87b0beb8aad58aeb564f1\"\
+        , \"frontend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
+        }\nroot = Path.cwd().resolve()\nfor name, digest in expected.items():\n    path = root / name\n\
+        \    if not path.is_file() or path.resolve() != path:\n        raise SystemExit(f'Missing or unsafe\
+        \ generated input: {name}')\n    data = path.read_bytes().replace(b'\\r\\n', b'\\n')\n    if sha256(data).hexdigest()\
+        \ != digest:\n        raise SystemExit(f'Generated input changed: {name}')\nDEPLOYPILOT_PY"
+    - name: Validate Compose
+      run: docker compose --env-file /dev/null -f compose.deploypilot.yaml config --quiet
+    - name: Build local images
+      run: docker compose --env-file /dev/null -f compose.deploypilot.yaml build
+    - name: Wait for container health
+      run: docker compose --env-file /dev/null -f compose.deploypilot.yaml up --no-build --wait --wait-timeout
+        150
+    - name: Record image metadata
+      run: "for service in backend frontend; do\n  container=$(docker compose --env-file /dev/null -f\
+        \ compose.deploypilot.yaml ps -q \"$service\")\n  test -n \"$container\"\n  image=$(docker container\
+        \ inspect --format '{{.Image}}' \"$container\")\n  meta=$(docker image inspect --format '{{.Id}}\
+        \ {{.Os}} {{.Architecture}}' \"$image\")\n  printf 'DP_BUILD_IMAGE %s %s\\n' \"$service\" \"$meta\"\
+        \ndone"
+    - name: Clean up isolated CI services
+      if: ${{ always() }}
+      run: docker compose --env-file /dev/null -f compose.deploypilot.yaml down --volumes --remove-orphans
+
+# Future extension points (disabled).
+# GHCR publishing: reserved for a separately authorized trusted-branch job.
+# Amazon ECR publishing: reserved for a separately authorized AWS identity job.
+# Amazon EC2 deployment: reserved for a reviewed environment approval job.
+# Amazon ECS deployment: reserved for a reviewed environment approval job.
