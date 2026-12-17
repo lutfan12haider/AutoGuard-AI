@@ -36,7 +36,19 @@ jobs:
         persist-credentials: false
     - name: Verify reviewed container files
       id: inputs
-      run: "python3 - <<'DEPLOYPILOT_PY'\nfrom hashlib import sha256\nfrom pathlib import Path\nimport re\n\nexpected = {\"backend/Dockerfile.deploypilot\": \"bc1df595161f008edf31b54466ba00baeb806ca55570eb81d6f119585f5655c5\", \"backend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\", \"compose.deploypilot.yaml\": \"78e11d5ad19709425c7f7a1eb84afc24f78bc2588027b4af6de294ceb6e41de7\", \"frontend/Dockerfile.deploypilot\": \"586e193af57c75632dda58aa58dec34b6d498d218ada69385e26ae87044aa4c2\", \"frontend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\", \"frontend/package.json\": \"46d9c64b5ea911ffd51514044b28783eceee3a9592a040adfb2de9bfd6fa0b05\", \"frontend/pnpm-lock.yaml\": \"3d4766db3a6323ab0e0435c480ac69372759d8acf7347f5f701bdf244c4c98ac\", \"frontend/pnpm-workspace.yaml\": \"ed29bcbebed60fa5fd0e4ade617ce11e638416a89602d3650fcb424f3d31e0ac\"}\nroot = Path.cwd().resolve()\nfor name, digest in expected.items():\n    path = root / name\n    if not path.is_file() or path.resolve() != path:\n        raise SystemExit(f'Missing or unsafe generated input: {name}')\n    data = path.read_bytes().replace(b'\\r\\n', b'\\n')\n    if sha256(data).hexdigest() != digest:\n        raise SystemExit(f'Generated input changed: {name}')\nDEPLOYPILOT_PY"
+      run: "python3 - <<'DEPLOYPILOT_PY'\nfrom hashlib import sha256\nfrom pathlib import Path\nimport\
+        \ re\n\nexpected = {\"backend/Dockerfile.deploypilot\": \"bc1df595161f008edf31b54466ba00baeb806ca55570eb81d6f119585f5655c5\"\
+        , \"backend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
+        , \"compose.deploypilot.yaml\": \"78e11d5ad19709425c7f7a1eb84afc24f78bc2588027b4af6de294ceb6e41de7\"\
+        , \"frontend/Dockerfile.deploypilot\": \"586e193af57c75632dda58aa58dec34b6d498d218ada69385e26ae87044aa4c2\"\
+        , \"frontend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
+        , \"frontend/package.json\": \"46d9c64b5ea911ffd51514044b28783eceee3a9592a040adfb2de9bfd6fa0b05\"\
+        , \"frontend/pnpm-lock.yaml\": \"3d4766db3a6323ab0e0435c480ac69372759d8acf7347f5f701bdf244c4c98ac\"\
+        , \"frontend/pnpm-workspace.yaml\": \"ed29bcbebed60fa5fd0e4ade617ce11e638416a89602d3650fcb424f3d31e0ac\"\
+        }\nroot = Path.cwd().resolve()\nfor name, digest in expected.items():\n    path = root / name\n\
+        \    if not path.is_file() or path.resolve() != path:\n        raise SystemExit(f'Missing or unsafe\
+        \ generated input: {name}')\n    data = path.read_bytes().replace(b'\\r\\n', b'\\n')\n    if sha256(data).hexdigest()\
+        \ != digest:\n        raise SystemExit(f'Generated input changed: {name}')\nDEPLOYPILOT_PY"
     - name: Validate Compose
       run: docker compose --env-file /dev/null -f compose.deploypilot.yaml config --quiet
     - name: Build local images
@@ -44,6 +56,63 @@ jobs:
     - name: Wait for container health
       run: docker compose --env-file /dev/null -f compose.deploypilot.yaml up --no-build --wait --wait-timeout
         150
+      id: health
+    - name: Collect sanitized runtime failure evidence
+      if: ${{ always() && steps.health.outcome == 'failure' }}
+      run: "python3 - <<'DEPLOYPILOT_DIAGNOSTICS'\nimport json\nimport os\nimport re\nimport subprocess\n\
+        \nENV_FILE = \"/dev/null\"\nMAX_CAPTURE = 16000\nMAX_LOGS_PER_SERVICE = 8000\nMAX_TOTAL = 48000\n\
+        TOTAL = 0\n\ndef sanitize(value):\n    value = value.decode(\"utf-8\", \"replace\") if isinstance(value,\
+        \ bytes) else str(value)\n    value = re.sub(r\"(?is)-----BEGIN [^-\\n]*PRIVATE KEY-----.*?-----END\
+        \ [^-\\n]*PRIVATE KEY-----\", \"[REDACTED PRIVATE KEY]\", value)\n    value = re.sub(r\"(?i)\\\
+        b(Bearer\\s+)[A-Za-z0-9._~+/=-]+\", r\"\\1[REDACTED]\", value)\n    value = re.sub(r\"(?i)\\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_\"\
+        \ r\"pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\\b\", \"[REDACTED TOKEN]\"\
+        , value)\n    value = re.sub(r\"(?i)\\b(https?://)[^/@\\s:]+:[^/@\\s]+@\", r\"\\1[REDACTED]@\"\
+        , value)\n    value = re.sub(r\"(?i)\\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_-]*\\\
+        s*[:=]\\s*)(?:\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;&]+)\", r\"\\1[REDACTED]\", value)\n    return value[:MAX_CAPTURE]\n\
+        \nrun_id = os.environ.get(\"GITHUB_RUN_ID\", \"\")\nrun_attempt = os.environ.get(\"GITHUB_RUN_ATTEMPT\"\
+        , \"\")\nif not (run_id.isdigit() and run_attempt.isdigit()):\n    print(\"DP_RUNTIME_DIAGNOSTIC_ERROR\
+        \ invalid GitHub run identity\")\n    raise SystemExit(0)\ncompose = [\"docker\", \"compose\"\
+        , \"--env-file\", ENV_FILE, \"-f\", \"compose.deploypilot.yaml\"]\n\ndef capture(args, limit=MAX_CAPTURE,\
+        \ timeout=15):\n    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)\n\
+        \    try:\n        data = process.stdout.read(limit + 1) if process.stdout else b\"\"\n      \
+        \  if len(data) > limit:\n            process.kill()\n            data = data[:limit] + b\"\\\
+        n[output truncated]\"\n        process.wait(timeout=timeout)\n    except Exception:\n        process.kill()\n\
+        \        process.wait()\n        return \"[diagnostic command timed out or failed]\"\n    return\
+        \ sanitize(data)\n\ndef inspect(container):\n    # Inspect runtime state only; never request Docker\
+        \ Config.Env or labels.\n    raw = capture([\"docker\", \"inspect\", \"--format\", \"{\" + \"\
+        {json .State}\" + \"}\", container], limit=4000)\n    try:\n        state = json.loads(raw)\n\
+        \        if not isinstance(state, dict):\n            raise ValueError(\"invalid container state\"\
+        )\n        health = state.get(\"Health\") or {}\n        checks = health.get(\"Log\") or []\n\
+        \        recent = []\n        for check in checks[-2:]:\n            recent.append({\"exit_code\"\
+        : check.get(\"ExitCode\"), \"output\": sanitize(check.get(\"Output\", \"\"))[:1200]})\n      \
+        \  return {\n            \"container_state\": state.get(\"Status\"),\n            \"exit_code\"\
+        : state.get(\"ExitCode\"),\n            \"oom_killed\": state.get(\"OOMKilled\"),\n          \
+        \  \"error\": sanitize(state.get(\"Error\", \"\"))[:1200],\n            \"health\": {\"status\"\
+        : health.get(\"Status\"), \"failing_streak\": health.get(\"FailingStreak\"), \"recent_checks\"\
+        : recent},\n        }\n    except Exception:\n        return {\"container_state\": \"unavailable\"\
+        , \"diagnostic_error\": \"container inspect output was invalid\"}\n\nprint(\"DP_RUNTIME_DIAGNOSTICS_BEGIN\"\
+        )\ntry:\n    services = capture(compose + [\"config\", \"--services\"], limit=4000).splitlines()\n\
+        except Exception:\n    services = []\nif not services:\n    services = capture(compose + [\"ps\"\
+        , \"--all\", \"--services\"], limit=4000).splitlines()\nstatus_rows = []\nfor line in capture(compose\
+        \ + [\"ps\", \"--all\", \"--format\", \"json\"], limit=12000).splitlines():\n    try:\n      \
+        \  row = json.loads(line)\n    except (TypeError, ValueError):\n        continue\n    if isinstance(row,\
+        \ dict):\n        status_rows.append({key: row.get(key) for key in (\"Service\", \"State\", \"\
+        Health\", \"ExitCode\", \"Name\")})\nprint(\"DP_RUNTIME_COMPOSE_STATUS \" + sanitize(json.dumps(status_rows[:96],\
+        \ separators=(\",\", \":\")))[:8000])\nfor service in services[:24]:\n    if not re.fullmatch(r\"\
+        [a-z][a-z0-9-]{0,47}\", service):\n        continue\n    ids = capture(compose + [\"ps\", \"--all\"\
+        , \"-q\", service], limit=2000).splitlines()\n    containers = []\n    failed = False\n    for\
+        \ container in ids[:4]:\n        if not re.fullmatch(r\"[a-fA-F0-9]{12,64}\", container):\n  \
+        \          continue\n        info = inspect(container)\n        health = (info.get(\"health\"\
+        ) or {}).get(\"status\")\n        if info.get(\"container_state\") != \"running\" or health in\
+        \ {\"unhealthy\", \"starting\"}:\n            failed = True\n        containers.append(info)\n\
+        \    summary = {\"service\": service, \"containers\": containers, \"container_count\": len(ids[:4])}\n\
+        \    encoded = json.dumps(summary, sort_keys=True, separators=(\",\", \":\"))\n    print(\"DP_RUNTIME_SERVICE\
+        \ \" + sanitize(encoded)[:5000])\n    if failed and TOTAL < MAX_TOTAL:\n        remaining = min(MAX_LOGS_PER_SERVICE,\
+        \ MAX_TOTAL - TOTAL)\n        logs = capture(compose + [\"logs\", \"--no-color\", \"--timestamps\"\
+        , \"--tail\", \"60\", service], limit=remaining)\n        print(\"DP_RUNTIME_SERVICE_LOG_BEGIN\
+        \ \" + service)\n        print(logs)\n        print(\"DP_RUNTIME_SERVICE_LOG_END \" + service)\n\
+        \        TOTAL += len(logs)\nprint(\"DP_DEPLOYPILOT_FAILURE_CLASS: CONTAINER_RUNTIME_FAILURE\"\
+        )\nprint(\"DP_RUNTIME_DIAGNOSTICS_END\")\nraise SystemExit(0)\nDEPLOYPILOT_DIAGNOSTICS"
     - name: Record image metadata
       run: "for service in backend frontend; do\n  container=$(docker compose --env-file /dev/null -f\
         \ compose.deploypilot.yaml ps -q \"$service\")\n  test -n \"$container\"\n  image=$(docker container\
@@ -53,9 +122,3 @@ jobs:
     - name: Clean up isolated CI services
       if: ${{ always() }}
       run: docker compose --env-file /dev/null -f compose.deploypilot.yaml down --volumes --remove-orphans
-
-# Future extension points (disabled).
-# GHCR publishing: reserved for a separately authorized trusted-branch job.
-# Amazon ECR publishing: reserved for a separately authorized AWS identity job.
-# Amazon EC2 deployment: reserved for a reviewed environment approval job.
-# Amazon ECS deployment: reserved for a reviewed environment approval job.
