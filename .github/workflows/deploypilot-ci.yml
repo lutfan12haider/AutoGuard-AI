@@ -36,19 +36,7 @@ jobs:
         persist-credentials: false
     - name: Verify reviewed container files
       id: inputs
-      run: "python3 - <<'DEPLOYPILOT_PY'\nfrom hashlib import sha256\nfrom pathlib import Path\nimport\
-        \ re\n\nexpected = {\"backend/Dockerfile.deploypilot\": \"bc1df595161f008edf31b54466ba00baeb806ca55570eb81d6f119585f5655c5\"\
-        , \"backend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
-        , \"compose.deploypilot.yaml\": \"78e11d5ad19709425c7f7a1eb84afc24f78bc2588027b4af6de294ceb6e41de7\"\
-        , \"frontend/Dockerfile.deploypilot\": \"586e193af57c75632dda58aa58dec34b6d498d218ada69385e26ae87044aa4c2\"\
-        , \"frontend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\"\
-        , \"frontend/package.json\": \"46d9c64b5ea911ffd51514044b28783eceee3a9592a040adfb2de9bfd6fa0b05\"\
-        , \"frontend/pnpm-lock.yaml\": \"3d4766db3a6323ab0e0435c480ac69372759d8acf7347f5f701bdf244c4c98ac\"\
-        , \"frontend/pnpm-workspace.yaml\": \"ed29bcbebed60fa5fd0e4ade617ce11e638416a89602d3650fcb424f3d31e0ac\"\
-        }\nroot = Path.cwd().resolve()\nfor name, digest in expected.items():\n    path = root / name\n\
-        \    if not path.is_file() or path.resolve() != path:\n        raise SystemExit(f'Missing or unsafe\
-        \ generated input: {name}')\n    data = path.read_bytes().replace(b'\\r\\n', b'\\n')\n    if sha256(data).hexdigest()\
-        \ != digest:\n        raise SystemExit(f'Generated input changed: {name}')\nDEPLOYPILOT_PY"
+      run: "python3 - <<'DEPLOYPILOT_PY'\nfrom hashlib import sha256\nfrom pathlib import Path\nimport re\n\nexpected = {\"backend/Dockerfile.deploypilot\": \"57ce7d48934c0d69d7c3561b040188ee3431d2570cf6b2fe39c49d8ccd863199\", \"backend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\", \"compose.deploypilot.yaml\": \"78e11d5ad19709425c7f7a1eb84afc24f78bc2588027b4af6de294ceb6e41de7\", \"frontend/Dockerfile.deploypilot\": \"586e193af57c75632dda58aa58dec34b6d498d218ada69385e26ae87044aa4c2\", \"frontend/Dockerfile.deploypilot.dockerignore\": \"3521dffdadfa06f667df6697ee4912a5a173c009c6468cf13c05d43824a70143\", \"frontend/package.json\": \"46d9c64b5ea911ffd51514044b28783eceee3a9592a040adfb2de9bfd6fa0b05\", \"frontend/pnpm-lock.yaml\": \"3d4766db3a6323ab0e0435c480ac69372759d8acf7347f5f701bdf244c4c98ac\", \"frontend/pnpm-workspace.yaml\": \"ed29bcbebed60fa5fd0e4ade617ce11e638416a89602d3650fcb424f3d31e0ac\"}\nroot = Path.cwd().resolve()\nfor name, digest in expected.items():\n    path = root / name\n    if not path.is_file() or path.resolve() != path:\n        raise SystemExit(f'Missing or unsafe generated input: {name}')\n    data = path.read_bytes().replace(b'\\r\\n', b'\\n')\n    if sha256(data).hexdigest() != digest:\n        raise SystemExit(f'Generated input changed: {name}')\nDEPLOYPILOT_PY"
     - name: Validate Compose
       run: docker compose --env-file /dev/null -f compose.deploypilot.yaml config --quiet
     - name: Build local images
